@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Checker tests</title></head>
+<body>
+<h1>SQL checker tests</h1>
+<p>Runs every model query against itself (must pass) and the alternative and wrong queries in checker-tests.js.</p>
+<pre id="out">running…</pre>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script src="../data/site-data.js"></script>
+<script src="../js/checker.js"></script>
+<script src="checker-tests.js"></script>
+<script>
+(async () => {
+  const D = window.SITE_DATA, out = [], dbs = {};
+  const SQL = await initSqlJs({ locateFile: (f) => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/" + f });
+  async function db(name) {
+    if (!dbs[name]) {
+      const res = await fetch("../" + D.dbFiles[name]);
+      const buf = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+      dbs[name] = new SQL.Database(new Uint8Array(buf));
+    }
+    return dbs[name];
+  }
+  const run = (d, s) => { const r = d.exec(s); return r.length ? r[r.length - 1] : { columns: [], values: [] }; };
+  const byId = Object.fromEntries(D.questions.map((q) => [q.id, q]));
+  function verdictFor(q, result, ref) {
+    if (q.check === "value") {
+      if (result.values.length === 1 && result.values[0].length === 1) return Checker.checkValue(q, result.values[0][0]).status;
+      return "info";
+    }
+    return Checker.compare(q, result, ref).status;
+  }
+  let pass = 0, fail = 0;
+  for (const q of D.questions.filter((x) => x.section === "sql" && x.browser)) {
+    const d = await db(q.db);
+    const t0 = performance.now();
+    const ref = run(d, q.ref);
+    const ms = Math.round(performance.now() - t0);
+    const v = verdictFor(q, ref, ref);
+    const ok = q.check === "value" ? (ref.values.length === 1 && ref.values[0].length === 1 ? v === "correct" : true) : v === "correct";
+    ok ? pass++ : fail++;
+    out.push(`${ok ? "PASS" : "FAIL"} self  ${q.id} (${ms} ms) -> ${v}`);
+  }
+  for (const t of window.CHECKER_TESTS) {
+    const q = byId[t.id];
+    const d = await db(q.db);
+    const ref = run(d, q.ref);
+    let v;
+    try { v = verdictFor(q, run(d, t.sql), ref); } catch (e) { v = "error: " + e.message; }
+    const expect = t.expect === "correct" ? "correct" : t.expect.endsWith("-if-boundary") || t.expect.endsWith("-if-nulls") ? "any" : "wrong";
+    const ok = expect === "any" || v === expect;
+    ok ? pass++ : fail++;
+    const msg = q.check === "value" ? "" : (() => { try { return Checker.compare(q, run(d, t.sql), ref).messages.join(" "); } catch (e) { return ""; } })();
+    out.push(`${ok ? "PASS" : "FAIL"} test  ${t.id} expect=${t.expect} got=${v}  ${msg}`);
+  }
+  out.unshift(`TOTAL pass=${pass} fail=${fail}`);
+  document.getElementById("out").textContent = out.join("\n");
+  document.title = `done ${pass}/${pass + fail}`;
+})().catch((e) => { document.getElementById("out").textContent = "ERROR " + e.stack; });
+</script>
+</body>
+</html>

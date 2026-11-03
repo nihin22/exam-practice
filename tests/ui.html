@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>UI smoke test</title></head>
+<body>
+<pre id="out">running…</pre>
+<iframe id="f" style="width:1200px;height:900px"></iframe>
+<script>
+// Types queries into the real question pages and clicks the buttons, like a student would.
+const steps = [
+  { page: "#/q/sql-chinook-15", sql: "SELECT BillingCountry, SUM(Total) FROM Invoice GROUP BY 1 ORDER BY 2 DESC", act: "check", expect: "correct" },
+  { page: "#/q/sql-chinook-15", sql: "SELECT BillingCountry, SUM(Total) FROM Invoice GROUP BY 1", act: "check", expect: "wrong" },
+  { page: "#/q/sql-chinook-04", sql: "SELECT COUNT(*) FROM Invoice", act: "check", expect: "correct" },
+  { page: "#/q/sql-chinook-04", sql: "DELETE FROM Invoice", act: "run", expect: "wrong" },
+  { page: "#/q/sql-pcard-t4-12", sql: "SELECT FullName, -SUM(Amount) AS ReturnedGoodsValue, COUNT(*) AS ReturnedGoodsCount FROM pcards WHERE Year = 2014 AND Amount < 0 GROUP BY FullName HAVING -SUM(Amount) > 1000 ORDER BY 2 DESC", act: "check", expect: "correct" },
+  { page: "#/q/xl-pwc-01", answer: "33502", act: "checkvalue", expect: "correct" },
+  { page: "#/q/xl-pwc-12", answer: "7.84%", act: "checkvalue", expect: "correct" },
+  { page: "#/q/xl-int-5", answer: "cindy lunt", act: "checkvalue", expect: "correct" },
+];
+const f = document.getElementById("f"), log = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  f.src = "../index.html";
+  await new Promise((r) => (f.onload = r));
+  let pass = 0;
+  for (const s of steps) {
+    f.contentWindow.location.hash = s.page;
+    await wait(400);
+    const doc = f.contentDocument;
+    const block = doc.querySelector(".qblock");
+    if (s.sql) block.querySelector("textarea").value = s.sql;
+    if (s.answer) block.querySelector('[data-role="answer"]').value = s.answer;
+    block.querySelector(`[data-act="${s.act}"]`).click();
+    let v = null;
+    for (let i = 0; i < 300 && !v; i++) { await wait(200); v = block.querySelector(".verdict"); }
+    const got = v ? (v.classList.contains("correct") ? "correct" : v.classList.contains("wrong") ? "wrong" : "info") : "timeout";
+    const ok = got === s.expect;
+    if (ok) pass++;
+    log.push(`${ok ? "PASS" : "FAIL"} ${s.page} ${s.act} expect=${s.expect} got=${got} :: ${v ? v.textContent.trim().slice(0, 140) : ""}`);
+  }
+  log.unshift(`TOTAL pass=${pass} fail=${steps.length - pass}`);
+  document.getElementById("out").textContent = log.join("\n");
+})().catch((e) => (document.getElementById("out").textContent = "ERROR " + e.stack));
+</script>
+</body>
+</html>
